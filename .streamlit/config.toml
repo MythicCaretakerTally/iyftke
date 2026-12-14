@@ -1,0 +1,23 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+# Visual theme of the app (read automatically by Streamlit, locally and on Streamlit Cloud)
+[theme]
+base = "light"
+primaryColor = "#2747D6"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F4F8"
+textColor = "#13203A"
+linkColor = "#2747D6"
+borderColor = "#DDE2EA"
+showWidgetBorder = true
+baseRadius = "6px"
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap, sans-serif"
+headingFont = "Source Serif 4:https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,500;8..60,600&display=swap, serif"
+headingFontWeights = [600, 600, 600, 500, 500, 500]
+
+[theme.sidebar]
+backgroundColor = "#F4F6F9"
+secondaryBackgroundColor = "#FFFFFF"
+borderColor = "#DDE2EA"
+
+[client]
+toolbarMode = "minimal"

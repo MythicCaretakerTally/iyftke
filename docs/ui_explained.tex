@@ -1,0 +1,158 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\definecolor{navy}{HTML}{1F3A5F}
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{kw}{HTML}{0B57A4}
+\definecolor{str}{HTML}{A31515}
+\definecolor{cmt}{HTML}{6A737D}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=navy}
+
+\lstset{
+  language=Python, basicstyle=\ttfamily\small, backgroundcolor=\color{codebg},
+  keywordstyle=\color{kw}\bfseries, stringstyle=\color{str}, commentstyle=\color{cmt}\itshape,
+  frame=single, rulecolor=\color{codebg}, framesep=4pt, xleftmargin=6pt, xrightmargin=6pt,
+  breaklines=true, columns=fullflexible, showstringspaces=false, upquote=true,
+  aboveskip=8pt, belowskip=8pt
+}
+\lstdefinestyle{shell}{language=bash, keywordstyle=\color{black}}
+
+\newtcolorbox{why}{colback=white,colframe=navy,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
+  fonttitle=\bfseries\small,title=Pourquoi c'est fait comme ça}
+\newtcolorbox{retenir}{colback=navy!4,colframe=navy,boxrule=0.8pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
+  fonttitle=\bfseries\small,title=À retenir}
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small Derivatives Pricer -- Interface}\rhead{\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+
+\renewcommand{\contentsname}{Sommaire}
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{navy} Derivatives Pricer}\\[6pt]
+{\large Refonte de l'interface : design et interactions}\\[4pt]
+{\small Explication du code, bloc par bloc}
+\end{center}
+\vspace{4pt}
+\tableofcontents
+\newpage
+%=====================================================================
+\section{Ce qui change et pourquoi}
+Le moteur de pricing n'a pas bougé : seuls les fichiers de l'interface changent. L'objectif était double : rendre le site plus agréable, et faire en sorte que chaque élément aide à \emph{comprendre} la stratégie.
+
+\begin{itemize}[nosep]
+\item \textbf{Une identité visuelle} : titres en serif (Source Serif 4), texte et chiffres en IBM Plex Sans avec des chiffres « tabulaires » (tous de même largeur, donc les colonnes s'alignent). La couleur d'accent est un bleu cobalt ; vert et rouge sont réservés aux gains et aux pertes.
+\item \textbf{Le choix de stratégie} se fait en deux clics : on choisit d'abord une vue de marché (Directional, Volatility, Hedging \& income), puis la stratégie parmi des boutons « pills ». La maturité se règle en jargon de desk (1W, 1M, 3M, 6M, 1Y…).
+\item \textbf{Le ticket} : un encadré qui résume la position, avec la prime nette, débit ou crédit, le gain et la perte max à l'échéance (« Unlimited » si c'est le cas) et les breakevens.
+\item \textbf{Les Greeks expliqués} : sous chaque Greek, une phrase dit ce qu'il signifie en P\&L (par exemple « P\&L si le spot monte de 1\,\% : +0,11 »).
+\item \textbf{Le graphe de payoff} : zones de gain et de perte colorées, breakevens marqués, et un panneau \textbf{« What if… »} avec trois curseurs (mouvement du spot, jours qui passent, choc de vol). Le P\&L du scénario s'affiche immédiatement et un point apparaît sur le graphe.
+\item \textbf{La risk grid} : une matrice spot $\times$ temps du P\&L, l'outil de base d'un trader d'options.
+\item \textbf{Le site s'adapte au mobile} : la sidebar se replie et les Greeks passent sur deux colonnes.
+\end{itemize}
+
+\section{Récupérer la mise à jour}
+Les fichiers sont déjà dans ton dossier. Relance l'app :
+\begin{lstlisting}[style=shell]
+streamlit run app/streamlit_app.py
+\end{lstlisting}
+Si l'app tournait déjà, arrête-la (\texttt{Ctrl+C}) et relance-la : le thème (\texttt{.streamlit/config.toml}) n'est lu qu'au démarrage. Ensuite, commit et push dans GitHub Desktop avec le message \texttt{Redesign the interface}.
+
+%=====================================================================
+\section{\texttt{.streamlit/config.toml} -- le thème}
+\begin{lstlisting}[language={}]
+[theme]
+primaryColor = "#2747D6"            # cobalt: selected buttons, sliders, links
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F1F4F8" # background of inputs
+font = "IBM Plex Sans:https://fonts.googleapis.com/css2?family=IBM+Plex+Sans..."
+headingFont = "Source Serif 4:https://fonts.googleapis.com/..."
+[theme.sidebar]
+backgroundColor = "#F4F6F9"
+\end{lstlisting}
+Streamlit lit ce fichier automatiquement au démarrage, en local comme sur Streamlit Cloud. \emph{Pourquoi un fichier séparé :} toutes les couleurs des widgets natifs (sliders, boutons, champs) sont réglées en un seul endroit, sans toucher au code Python. Les polices sont chargées depuis Google Fonts.
+
+%=====================================================================
+\section{\texttt{app/theme.py} -- l'identité visuelle}
+
+\subsection*{Bloc 1 -- les design tokens}
+\begin{lstlisting}
+INK = "#13203A"; MUTED = "#5E6A80"; RULE = "#DDE2EA"
+COBALT = "#2747D6"   # "at expiry" series
+AMBER = "#C27100"    # "scenario" series
+VIOLET = "#8A3FC4"   # "today" series
+GAIN = "#0F8F72"; LOSS = "#C8423B"
+\end{lstlisting}
+Des constantes nommées pour chaque rôle de couleur. \emph{Pourquoi :} une couleur ne sert qu'à une seule chose, partout dans l'app. « Aujourd'hui » est toujours violet pointillé, « à l'échéance » toujours cobalt plein, sur tous les graphes. Les trois couleurs de séries ont été vérifiées avec un script de contrôle daltonisme (contraste, séparation pour les trois formes de daltonisme). Elles se distinguent en plus par le style de trait (plein, tirets, pointillés), pour ne jamais dépendre de la couleur seule.
+
+\subsection*{Bloc 2 -- le CSS}
+Streamlit permet d'injecter du CSS avec \texttt{st.markdown("<style>...</style>", unsafe\_allow\_html=True)}. On s'en sert pour :
+\begin{itemize}[nosep]
+\item limiter la largeur de la page (1240 px) pour que les lignes restent lisibles ;
+\item forcer la police serif des titres, et laisser les « pills » de stratégie passer à la ligne au lieu de défiler horizontalement ;
+\item styliser les composants maison (le ticket, la bande des Greeks, le panneau de scénario) ;
+\item passer la bande des Greeks sur deux colonnes sur mobile (\texttt{@media (max-width: 760px)}).
+\end{itemize}
+\emph{Pourquoi les doubles accolades} \texttt{\{\{ \}\}} : le CSS est dans une f-string Python. Les accolades simples y insèrent une variable (\texttt{\{COBALT\}}), donc il faut doubler celles qui appartiennent au CSS.
+
+\subsection*{Bloc 3 -- les formats de nombres}
+\texttt{signed(x)} écrit $+1{,}23$ ou $-1{,}23$ avec un vrai signe moins typographique. \texttt{pnl\_span(x)} colore un P\&L en vert ou en rouge \emph{et} garde le signe. \emph{Pourquoi garder le signe :} environ 8\,\% des hommes sont daltoniens, donc l'information ne doit jamais passer par la couleur seule.
+
+\subsection*{Bloc 4 -- les composants HTML}
+\texttt{section()}, \texttt{ticket()} et \texttt{greeks\_strip()} génèrent de petits blocs HTML. Tout texte variable passe par \texttt{esc()} (\texttt{html.escape}). \emph{Pourquoi :} si un texte contenait \texttt{<} ou \texttt{\&}, il casserait la page ; l'échappement est le réflexe de sécurité standard dès qu'on injecte du HTML.
+
+\subsection*{Bloc 5 -- un seul style pour tous les graphes}
+\texttt{style\_figure(fig, ...)} applique à n'importe quelle figure Plotly la police, les couleurs d'axes discrètes, la grille légère, la légende horizontale en haut et l'infobulle blanche. \texttt{PLOTLY\_CONFIG} masque la barre d'outils Plotly. \emph{Pourquoi :} les graphes ont le même aspect partout, et on change le style de tous les graphes en modifiant une seule fonction.
+
+%=====================================================================
+\section{\texttt{app/streamlit\_app.py} -- la page}
+
+\textbf{Bloc 0 -- les imports.} On ajoute au chemin Python la racine du repo (pour \texttt{pricer}) et le dossier \texttt{app/} (pour \texttt{theme}).
+
+\textbf{Bloc 1 -- le vocabulaire.} Les groupes de stratégies (\texttt{STRATEGY\_GROUPS}), les ténors (\texttt{TENORS} : « 6M » $\rightarrow$ 0,5 an) et la règle des décimales (4 pour le FX, 2 sinon). \emph{Pourquoi :} l'interface parle le langage d'un desk, et la traduction vers les années ne se fait qu'à un seul endroit.
+
+\textbf{Bloc 2 -- le marché (sidebar).} La volatilité est maintenant un \textbf{curseur} : c'est le paramètre qu'on veut le plus faire varier pour sentir son effet. Les champs propres à chaque classe d'actif ($q$, $r_f$, $u$, $y$) n'apparaissent que si besoin.
+
+\textbf{Bloc 3 -- le builder.} \texttt{st.segmented\_control} pour la vue de marché, \texttt{st.pills} pour la stratégie, \texttt{st.select\_slider} pour la maturité. Le tableau des legs reste éditable (colonne \textit{Exercise} pour l'américain). Le message d'erreur d'une ligne incomplète dit exactement quoi compléter.
+
+\textbf{Bloc 4 -- le ticket et les Greeks.} \texttt{expiry\_profile} calcule le P\&L à l'échéance sur une grille large ($0$ à $3\times$ le spot), puis regarde la \emph{pente} tout à droite. Si le P\&L monte encore quand le spot est très haut, le gain est illimité ; s'il descend, la perte est illimitée. \emph{Pourquoi la pente :} un maximum mesuré sur une grille finie dirait « 40 » pour un long call, alors que le gain n'a pas de limite. Pour les Greeks, la phrase d'aide convertit chaque Greek en P\&L concret (par exemple delta $\times$ 1\,\% du spot).
+
+\textbf{Bloc 5 -- payoff et scénario.} Les trois curseurs construisent un marché choqué (\texttt{market.with\_vol(...)}, outil créé à l'étape 1 et qui sert enfin ici). On reprice la stratégie au spot choqué et à l'horizon choisi avec \texttt{value\_at}. Sur le graphe :
+\begin{itemize}[nosep]
+\item les zones de gain et de perte sont deux courbes remplies jusqu'à zéro, \texttt{fill="tozeroy"} : l'une ne garde que la partie positive du P\&L, l'autre la partie négative ;
+\item la courbe du scénario n'apparaît que si des jours passent ou si la vol bouge (sinon elle se confondrait avec « Today ») ;
+\item le point du scénario et les losanges des breakevens portent leur valeur dans l'infobulle, et les étiquettes « BE » sont posées au bas du graphe pour ne pas chevaucher les courbes.
+\end{itemize}
+
+\textbf{Bloc 6 -- la risk grid.} Pour chaque date (aujourd'hui, 25\,\%, 50\,\%, 75\,\% du temps, échéance) et chaque mouvement de spot ($-20\,\%$ à $+20\,\%$), on calcule le P\&L. La heatmap utilise une échelle \textbf{divergente} : rouge pour les pertes, gris neutre à zéro (\texttt{zmid=0}), vert pour les gains. \emph{Pourquoi divergente :} le zéro a un sens (gain ou perte), il doit donc être le centre neutre de l'échelle. Lecture : une ligne montre le delta et le gamma, une colonne montre le theta.
+
+\textbf{Bloc 7 -- Greeks vs spot.} Le même graphe qu'avant, mais avec les couleurs constantes : « Today » est toujours violet.
+
+\textbf{Bloc 8 -- les legs.} Inchangé, avec une ligne \textit{Total}.
+
+\textbf{Bloc 9 -- le pricing lab.} Les calculs lourds (convergence de l'arbre, convergence Monte Carlo, frontière d'exercice) sont décorés avec \texttt{@st.cache\_data}. \emph{Pourquoi :} Streamlit ré-exécute tout le script à chaque clic. Le cache mémorise le résultat pour des arguments donnés : bouger un curseur du scénario ne relance plus les 130 arbres de la courbe de convergence. Les cellules vides du tableau sont formatées en texte, pour afficher une case vide plutôt que « None ».
+
+\textbf{Blocs 10--11 -- méthodologie et mise en page.} \texttt{main()} assemble la page : en-tête avec une phrase qui résume le marché, builder à gauche et ticket à droite, puis la bande des Greeks, les onglets et le pied de page avec le lien GitHub.
+
+%=====================================================================
+\section{Idées pour aller plus loin (plus tard)}
+\begin{itemize}[nosep]
+\item Un bouton pour \textbf{exporter le ticket} en PDF ou CSV.
+\item Un \textbf{lien partageable} qui encode la stratégie dans l'URL (\texttt{st.query\_params}).
+\item Un mode sombre choisi manuellement, avec sa propre palette (pas une simple inversion).
+\end{itemize}
+
+\end{document}

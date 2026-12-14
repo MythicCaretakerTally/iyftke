@@ -1,0 +1,7 @@
+# 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+numpy>=1.24
+scipy>=1.10
+pandas>=2.0
+streamlit>=1.50
+plotly>=5.18
+pytest>=7.0

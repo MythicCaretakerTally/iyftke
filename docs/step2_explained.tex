@@ -1,0 +1,324 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\definecolor{navy}{HTML}{1F3A5F}
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{kw}{HTML}{0B57A4}
+\definecolor{str}{HTML}{A31515}
+\definecolor{cmt}{HTML}{6A737D}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=navy}
+
+\lstset{
+  language=Python, basicstyle=\ttfamily\small, backgroundcolor=\color{codebg},
+  keywordstyle=\color{kw}\bfseries, stringstyle=\color{str}, commentstyle=\color{cmt}\itshape,
+  frame=single, rulecolor=\color{codebg}, framesep=4pt, xleftmargin=6pt, xrightmargin=6pt,
+  breaklines=true, columns=fullflexible, showstringspaces=false, upquote=true,
+  aboveskip=8pt, belowskip=8pt
+}
+\lstdefinestyle{shell}{language=bash, keywordstyle=\color{black}}
+
+\newtcolorbox{why}{colback=white,colframe=navy,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
+  fonttitle=\bfseries\small,title=Pourquoi c'est fait comme ça}
+\newtcolorbox{retenir}{colback=navy!4,colframe=navy,boxrule=0.8pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
+  fonttitle=\bfseries\small,title=À retenir}
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small Derivatives Pricer -- Étape 2}\rhead{\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+
+\renewcommand{\contentsname}{Sommaire}
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{navy} Derivatives Pricer}\\[6pt]
+{\large Étape 2 -- Méthodes numériques : arbre binomial, Monte Carlo, différences finies}\\[4pt]
+{\small Explication du code, bloc par bloc}
+\end{center}
+\vspace{4pt}
+\tableofcontents
+\newpage
+%=====================================================================
+\section{Vue d'ensemble}
+
+\subsection{Pourquoi des méthodes numériques ?}
+La formule fermée de Black-Scholes n'existe que pour l'option \textbf{européenne vanille}. Dès qu'on ajoute de l'\textbf{exercice anticipé} (option américaine) ou une \textbf{dépendance au chemin} (barrières, asiatiques : étape 3), il n'y a plus de formule. Il faut alors calculer le prix numériquement. Il existe trois grandes familles de méthodes, et un desk les utilise toutes les trois :
+
+\begin{center}\small
+\begin{tabular}{p{2.6cm}p{4.2cm}p{3.3cm}p{3.6cm}}
+\toprule
+Méthode & Idée & Forces & Limites \\
+\midrule
+Arbre binomial & discrétiser le sous-jacent en « haut/bas » et remonter le temps & américaines, intuitif & lent en dimension $>1$, prix qui oscille \\
+Monte Carlo & simuler des milliers de scénarios et moyenner & dépendance au chemin, multi-sous-jacents & erreur en $1/\sqrt{n}$, l'américain est difficile \\
+Différences finies (EDP) & résoudre l'EDP de Black-Scholes sur une grille & rapide, précis, Greeks gratuits & dimension $\le 3$, conditions aux bords \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{Ce qui a été ajouté}
+\begin{itemize}[nosep]
+\item \texttt{pricer/models/binomial.py} : l'arbre de Cox-Ross-Rubinstein (CRR), en européen et en américain, avec les Greeks lus dans l'arbre.
+\item \texttt{pricer/models/monte\_carlo.py} : la simulation du GBM, l'intervalle de confiance et deux techniques de réduction de variance. On y trouve aussi la simulation de trajectoires complètes, qui servira à l'étape 3.
+\item \texttt{pricer/models/finite\_difference.py} : le solveur Crank-Nicolson, le lissage de Rannacher et la frontière d'exercice.
+\item \texttt{instruments.py} : chaque jambe peut désormais être \textbf{américaine} (elle est alors pricée sur l'arbre).
+\item L'app : une colonne \textbf{Style} dans le tableau des legs et un nouvel onglet \textbf{Pricing lab}.
+\item 33 nouveaux tests, soit \textbf{84 au total}.
+\end{itemize}
+
+%=====================================================================
+\section{Récupérer la mise à jour}
+J'ai écrit les fichiers directement dans ton dossier \texttt{derivatives-pricer}. Dans le terminal de PyCharm (avec \texttt{(.venv)} actif) :
+\begin{lstlisting}[style=shell]
+pytest                               # doit afficher "84 passed"
+streamlit run app/streamlit_app.py   # onglet "Pricing lab"
+\end{lstlisting}
+Ensuite, dans GitHub Desktop, les fichiers modifiés apparaissent dans \textit{Changes}. Écris le résumé \texttt{Step 2: binomial tree, Monte Carlo, Crank-Nicolson PDE}, clique sur \textbf{Commit to main}, puis sur \textbf{Push origin}. La CI relance les 84 tests sur GitHub.
+
+%=====================================================================
+\section{\texttt{binomial.py} -- l'arbre de Cox-Ross-Rubinstein}
+
+\subsection*{La finance : construire l'arbre}
+On coupe la maturité $T$ en $N$ pas de durée $\Delta t = T/N$. À chaque pas, le sous-jacent est multiplié par $u$ (hausse) ou par $d$ (baisse) :
+\[
+u = e^{\sigma\sqrt{\Delta t}}, \qquad d = \frac{1}{u}, \qquad p = \frac{e^{b\Delta t} - d}{u - d}
+\]
+\textbf{D'où viennent ces formules :}
+\begin{enumerate}[nosep]
+\item $p$ est la probabilité \textbf{risque-neutre} de hausse. On l'obtient en imposant que l'espérance du sous-jacent croisse au cost of carry : $p\,uS + (1-p)\,dS = S e^{b\Delta t}$. En résolvant pour $p$, on trouve la formule.
+\item Le choix $u = e^{\sigma\sqrt{\Delta t}}$ donne à $\ln S$ une variance $\approx \sigma^2\Delta t$ par pas, c'est-à-dire la même volatilité que dans Black-Scholes.
+\item Avec $d = 1/u$, une hausse suivie d'une baisse ramène au même prix : l'arbre « se recombine ». Après $i$ pas, il n'y a que $i+1$ nœuds, au lieu de $2^i$. Le nœud avec $j$ hausses vaut $S u^{j} d^{\,i-j} = S u^{2j-i}$.
+\end{enumerate}
+
+\textbf{Backward induction.} À maturité, on connaît la valeur de l'option : c'est le payoff. On remonte ensuite pas à pas :
+\[
+V_{i,j} = e^{-r\Delta t}\left[p\,V_{i+1,j+1} + (1-p)\,V_{i+1,j}\right]
+\]
+Pour une \textbf{option américaine}, à chaque nœud, le détenteur choisit le meilleur entre continuer et exercer :
+\[
+V_{i,j} = \max\Big(\underbrace{e^{-r\Delta t}[\ldots]}_{\text{continuation}},\ \underbrace{(K - S u^{2j-i})^+}_{\text{exercice immédiat}}\Big)
+\]
+Quand $N\to\infty$, le prix de l'arbre européen converge vers Black-Scholes. C'est une conséquence du théorème central limite : la somme des hausses et des baisses devient gaussienne.
+
+\subsection*{Bloc 1 -- \texttt{crr\_parameters}}
+\begin{lstlisting}
+dt = maturity / steps
+u = np.exp(vol * np.sqrt(dt)); d = 1.0 / u
+p = (np.exp(carry * dt) - d) / (u - d)
+if not 0.0 < p < 1.0:
+    raise ValueError(...)
+\end{lstlisting}
+\emph{Pourquoi le contrôle :} si $\Delta t$ est trop grand par rapport au carry ($|b|\Delta t > \sigma\sqrt{\Delta t}$), $p$ sort de $]0,1[$. Ce n'est plus une probabilité, et l'arbre admettrait un arbitrage. On refuse donc le calcul et on demande plus de pas.
+
+\subsection*{Bloc 2 -- \texttt{\_backward\_induction} (le cœur)}
+\begin{lstlisting}
+u_pow = u ** np.arange(-steps, steps + 1)        # u^k precomputed
+def node_prices(i):
+    return s * u_pow[2 * np.arange(i + 1) - i + steps]
+values = _payoff(node_prices(steps), strike, option_type)
+for i in range(steps - 1, -1, -1):
+    values = disc * (p * values[:, 1:i + 2] + (1 - p) * values[:, 0:i + 1])
+    if american:
+        values = np.maximum(values, _payoff(node_prices(i), strike, option_type))
+\end{lstlisting}
+\begin{itemize}[nosep]
+\item \texttt{values[:, 1:i+2]} contient les nœuds « du haut » et \texttt{values[:, 0:i+1]} ceux « du bas ». Le slicing numpy calcule tous les nœuds d'un pas d'un coup, sans boucle sur $j$.
+\item La première dimension (\texttt{:}) correspond aux \textbf{spots} : on fait tourner un arbre par spot de la grille du graphe, tous en parallèle. C'est ce qui rend les graphes rapides.
+\item \texttt{u\_pow} pré-calcule les puissances de $u$ une seule fois. \emph{Pourquoi :} recalculer $u^{2j-i}$ à chaque pas coûtait plus cher que la récurrence elle-même.
+\item On garde une copie des valeurs aux pas 1 et 2 : elles servent aux Greeks (bloc 4).
+\end{itemize}
+
+\subsection*{Bloc 3 -- \texttt{binomial\_price}}
+Si $T\le 0$, on renvoie le payoff, sinon on lance l'arbre. Le paramètre \texttt{american} active la comparaison avec l'exercice immédiat.
+
+\subsection*{Bloc 4 -- les Greeks lus dans l'arbre}
+Les nœuds des pas 1 et 2 donnent delta, gamma et theta \textbf{gratuitement} (méthode de Hull) :
+\begin{align*}
+\Delta &= \frac{V_{1,1} - V_{1,0}}{Su - Sd}, \qquad
+\Gamma = \frac{\dfrac{V_{2,2}-V_{2,1}}{Su^2 - S} - \dfrac{V_{2,1}-V_{2,0}}{S - Sd^2}}{\tfrac12(Su^2 - Sd^2)}, \qquad
+\Theta = \frac{V_{2,1} - V_{0,0}}{2\Delta t}
+\end{align*}
+\emph{Pourquoi le theta marche :} le nœud du milieu au pas 2 a exactement le même spot qu'aujourd'hui ($ud = 1$). La différence de valeur vient donc uniquement du temps écoulé ($2\Delta t$).
+
+La vega et le rho n'apparaissent pas dans l'arbre : on les obtient par \textbf{bump and reprice} (on reprice avec $\sigma \pm h$ et on fait une différence centrée). Le bump de vol est volontairement assez grand ($h = 1\%$). Quand $\sigma$ change, $u$ change, et les nœuds se déplacent par rapport au strike. Un bump trop petit capterait ce « bruit de réseau » au lieu de la vraie sensibilité.
+
+\begin{retenir}
+\textbf{Oscillation du prix CRR.} Le prix de l'arbre converge en $O(1/N)$, mais en zigzag : il dépend de la parité de $N$ et de la position du strike entre deux nœuds. C'est visible dans l'onglet \textit{Tree convergence}. On peut corriger cela en moyennant $N$ et $N+1$, ou avec l'arbre de Leisen-Reimer.
+\end{retenir}
+
+%=====================================================================
+\section{\texttt{monte\_carlo.py} -- la simulation}
+
+\subsection*{La finance : simuler sous la mesure risque-neutre}
+Sous $\mathbb{Q}$, $dS_t = bS_t\,dt + \sigma S_t\,dW_t$. Le lemme d'Itô appliqué à $\ln S_t$ donne (lien direct avec ton cours de \textit{Stochastic Calculus}) :
+\[
+d\ln S_t = \left(b - \tfrac{\sigma^2}{2}\right)dt + \sigma\, dW_t
+\quad\Longrightarrow\quad
+S_T = S_0\exp\!\left(\left(b - \tfrac{\sigma^2}{2}\right)T + \sigma\sqrt{T}\,Z\right),\ Z\sim\mathcal{N}(0,1)
+\]
+Le terme $-\sigma^2/2$ est la \textbf{correction d'Itô}. Sans lui, on aurait $\mathbb{E}[S_T] \neq S_0 e^{bT}$, et les prix seraient faux. C'est aussi pour cela que la simulation est \textbf{exacte} : on tire $S_T$ directement, sans erreur de discrétisation.
+
+\textbf{L'estimateur :} on tire $n$ scénarios et on moyenne les payoffs actualisés $Y_k = e^{-rT}\text{payoff}(S_T^{(k)})$ :
+\[
+\hat V = \frac1n\sum_{k=1}^n Y_k, \qquad \text{SE} = \frac{\hat\sigma_Y}{\sqrt n}, \qquad \text{IC}_{95\%} = \hat V \pm 1{,}96\,\text{SE}
+\]
+La loi des grands nombres garantit que $\hat V \to V$, et le TCL donne l'intervalle de confiance. \textbf{La conséquence clé :} l'erreur décroît en $1/\sqrt{n}$. Pour diviser l'erreur par 10, il faut 100 fois plus de chemins. D'où l'intérêt de réduire $\hat\sigma_Y$ plutôt que d'augmenter $n$.
+
+\subsection*{Bloc 1 -- \texttt{MCResult}}
+Une dataclass avec le prix, l'erreur standard et le nombre de chemins, plus une propriété \texttt{ci95}. \emph{Pourquoi :} un prix Monte Carlo sans son erreur n'a pas de sens. On rend donc impossible d'obtenir l'un sans l'autre.
+
+\subsection*{Bloc 2 -- variables antithétiques}
+\begin{lstlisting}
+half = rng.standard_normal((shape[0] // 2,) + shape[1:])
+return np.concatenate([half, -half], axis=0)
+\end{lstlisting}
+Pour chaque tirage $Z$, on utilise aussi $-Z$. Si $Z$ donne un scénario haussier, $-Z$ donne le scénario baissier symétrique. Pour un payoff monotone (call, put), les deux payoffs sont \textbf{négativement corrélés}, donc leur moyenne varie moins que celle de deux tirages indépendants.
+
+\subsection*{Bloc 3 -- simulation}
+\texttt{simulate\_terminal} tire $S_T$ directement en une étape. \texttt{simulate\_paths} construit des trajectoires complètes (\texttt{np.cumsum} des incréments de $\ln S$). Elle n'est pas encore utilisée par les vanilles, mais elle sera indispensable à l'étape 3 : une barrière dépend de tout le chemin, pas seulement de $S_T$.
+
+\subsection*{Bloc 4 -- \texttt{mc\_estimate} et la control variate}
+\begin{lstlisting}
+if antithetic:
+    y = 0.5 * (y[:m] + y[m:2 * m])           # average each pair FIRST
+if x is not None:
+    beta = np.cov(y, x)[0, 1] / np.var(x, ddof=1)
+    y = y - beta * (x - control_mean)
+\end{lstlisting}
+\textbf{Antithétique, le piège classique :} $Y_k$ et son antithétique ne sont pas indépendants. Calculer l'écart-type sur les $n$ valeurs \emph{sous-estimerait} l'erreur. On moyenne donc d'abord chaque paire, puis on calcule l'erreur sur les $n/2$ moyennes, qui sont, elles, indépendantes.
+
+\textbf{Control variate :} on choisit une variable $X$ simulée avec les mêmes tirages, dont on connaît l'espérance exacte. Ici, $X = e^{-rT}S_T$, et $\mathbb{E}[X] = S_0e^{(b-r)T}$ (le forward actualisé). On estime alors
+\[
+Y^{cv} = Y - \beta\,(X - \mathbb{E}[X]), \qquad \beta^* = \frac{\text{Cov}(Y,X)}{\text{Var}(X)}, \qquad \text{Var}(Y^{cv}) = (1-\rho^2_{XY})\,\text{Var}(Y)
+\]
+$Y^{cv}$ a la même espérance que $Y$ (on retire une quantité d'espérance nulle). Sa variance est réduite d'un facteur $1-\rho^2$ : plus le payoff est corrélé au sous-jacent, plus le gain est grand. Sur un call, combiner les deux techniques divise l'erreur standard par environ 5 dans nos tests, soit l'équivalent de 25 fois plus de chemins.
+
+\subsection*{Bloc 5 -- \texttt{mc\_european}}
+On simule $S_T$, on calcule le payoff actualisé, puis on appelle l'estimateur.
+
+\textbf{Pourquoi pas d'américain en Monte Carlo :} pour décider d'exercer à une date donnée, il faut connaître la valeur de continuation, c'est-à-dire une \emph{espérance conditionnelle} à chaque date et sur chaque chemin. Le Monte Carlo simple ne la fournit pas. La solution standard est l'algorithme de \textbf{Longstaff-Schwartz}, qui l'estime par régression. C'est un ajout possible en bonus.
+
+%=====================================================================
+\section{\texttt{finite\_difference.py} -- l'EDP de Black-Scholes}
+
+\subsection*{La finance et les maths}
+Avec $\tau = T - t$ (le temps restant), le prix vérifie l'EDP de Black-Scholes généralisée :
+\[
+\frac{\partial V}{\partial \tau} = \tfrac12\sigma^2S^2\frac{\partial^2V}{\partial S^2} + bS\frac{\partial V}{\partial S} - rV
+\]
+On part du payoff ($\tau = 0$) et on avance en $\tau$ jusqu'à $\tau = T$ (aujourd'hui), exactement comme on remontait l'arbre.
+
+\textbf{Discrétisation.} On prend une grille $S_i = i\,\Delta S$ ($i = 0..M$) et on remplace les dérivées par des différences centrées :
+\[
+\frac{\partial V}{\partial S} \approx \frac{V_{i+1} - V_{i-1}}{2\Delta S}, \qquad
+\frac{\partial^2 V}{\partial S^2} \approx \frac{V_{i+1} - 2V_i + V_{i-1}}{\Delta S^2}
+\]
+Comme $S_i = i\,\Delta S$, les $\Delta S$ se simplifient, et le membre de droite devient $LV_i = a_iV_{i-1} + c_iV_i + e_iV_{i+1}$ avec
+\[
+a_i = \tfrac12\sigma^2 i^2 - \tfrac12 b\, i, \qquad c_i = -\sigma^2 i^2 - r, \qquad e_i = \tfrac12\sigma^2 i^2 + \tfrac12 b\, i
+\]
+
+\textbf{Le $\theta$-schéma en temps :}
+\[
+(I - \theta\,\Delta\tau\, L)\,V^{n+1} = (I + (1-\theta)\,\Delta\tau\, L)\,V^{n}
+\]
+\begin{itemize}[nosep]
+\item $\theta = 0$ (explicite) : simple, mais instable si $\Delta\tau$ est trop grand (contrainte $\Delta\tau \lesssim \Delta S^2/(\sigma^2S^2)$).
+\item $\theta = 1$ (implicite) : toujours stable, mais précis seulement à l'ordre 1 en temps.
+\item $\theta = \tfrac12$ (\textbf{Crank-Nicolson}) : stable \emph{et} d'ordre 2 en temps et en espace, en $O(\Delta\tau^2 + \Delta S^2)$. C'est le standard de l'industrie.
+\end{itemize}
+
+\subsection*{Bloc 1 -- \texttt{FDResult}}
+Le résultat contient le prix, le delta et le gamma, mais aussi \textbf{toute la grille} : une seule résolution donne le prix pour tous les spots à la fois. Pour une américaine, il contient aussi la frontière d'exercice.
+
+\subsection*{Bloc 2 -- conditions aux bords}
+La grille est finie, donc il faut imposer $V$ en $S = 0$ et en $S = S_{max}$ :
+\begin{center}\small
+\begin{tabular}{lll}
+\toprule
+ & $S = 0$ & $S = S_{max}$ \\
+\midrule
+Call & $0$ & $S_{max}e^{(b-r)\tau} - Ke^{-r\tau}$ (se comporte comme un forward) \\
+Put & $Ke^{-r\tau}$ (américain : $K$) & $0$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\emph{Pourquoi $S_{max} = 4\max(S,K)$ :} la condition au bord n'est qu'une approximation. Il faut donc placer ce bord assez loin pour que son erreur ne remonte pas jusqu'au spot.
+
+\subsection*{Bloc 3 -- la boucle de résolution}
+\begin{lstlisting}
+theta = 1.0 if n < rannacher_steps else 0.5
+rhs = v[1:-1] + (1 - theta) * dtau * (a * v[:-2] + c * v[1:-1] + e * v[2:])
+rhs[0] += theta * dtau * a[0] * low;  rhs[-1] += theta * dtau * e[-1] * high
+banded = ...                      # tridiagonal matrix (I - theta dtau L)
+v_interior = solve_banded((1, 1), banded, rhs)
+if american:
+    v = np.maximum(v, payoff)
+\end{lstlisting}
+\begin{enumerate}[nosep]
+\item \textbf{Le second membre} applique $(I + (1-\theta)\Delta\tau L)$ à l'ancienne solution. Les valeurs aux bords sont connues : on les fait passer à droite.
+\item \textbf{La matrice est tridiagonale} : chaque nœud ne dépend que de ses deux voisins. \texttt{solve\_banded} la résout en $O(M)$ opérations (algorithme de Thomas) au lieu de $O(M^3)$ pour une matrice pleine. C'est pour cela que la méthode est si rapide.
+\item \textbf{Lissage de Rannacher :} le payoff a un angle au strike. Crank-Nicolson peut alors créer de petites oscillations parasites, très visibles sur le gamma. Faire les 2 premiers pas en implicite pur amortit ces oscillations, puis on repasse en Crank-Nicolson pour la précision.
+\item \textbf{Américain :} après chaque pas, on impose $V \ge$ payoff. C'est la méthode de « projection » : simple, mais seulement d'ordre 1 en temps. La version exacte du problème (un problème de complémentarité linéaire) se résout avec \textbf{PSOR} ou Brennan-Schwartz. L'écart reste inférieur à $0{,}005$ face à l'arbre à 2000 pas dans nos tests.
+\item \textbf{Les Greeks} sont lus sur la grille (\texttt{np.gradient}), sans aucun repricing.
+\end{enumerate}
+
+\subsection*{Bloc 4 -- la frontière d'exercice}
+Pour un put américain, il existe un spot critique $S^*(\tau)$ : en dessous, exercer tout de suite vaut plus que conserver l'option. On le repère sur la grille comme le plus grand spot in-the-money où $V = $ payoff. Près de la maturité, $S^* \to K$. Plus la maturité est lointaine, plus $S^*$ est bas, car l'option a plus de valeur temps à perdre en exerçant.
+
+%=====================================================================
+\section{\texttt{instruments.py} et l'app}
+
+\textbf{\texttt{ExerciseStyle}.} C'est un nouvel \texttt{Enum} (\texttt{european} / \texttt{american}) et un nouveau champ \texttt{style} du \texttt{Leg}. Dans \texttt{value()} et \texttt{greeks()}, une jambe américaine est envoyée vers l'arbre (200 pas), les autres vers la formule fermée. \emph{Pourquoi l'arbre plutôt que l'EDP pour les legs :} l'arbre est vectorisé sur la grille de spots des graphes, alors que l'EDP demande une interpolation. Pour le builder, 200 pas offrent un bon compromis entre vitesse et précision.
+
+\textbf{Colonne \texttt{Style}.} Dans le tableau des legs, tu peux passer n'importe quelle jambe en \texttt{american}. Le graphe des Greeks utilise alors une grille de 161 points au lieu de 801 pour rester fluide.
+
+\textbf{Onglet \textit{Pricing lab}.}
+\begin{itemize}[nosep]
+\item Un tableau qui price la même option par les 4 méthodes, avec le prix, l'erreur standard, le temps de calcul et l'écart à la référence (Black-Scholes en européen, l'arbre en américain).
+\item En américain : la \textbf{prime d'exercice anticipé} (américain $-$ européen).
+\item Le graphe de \textbf{convergence de l'arbre} (oscillations).
+\item Le graphe de \textbf{convergence du Monte Carlo} avec ses barres d'erreur, en version simple et avec réduction de variance.
+\item La \textbf{frontière d'exercice} $S^*(\tau)$.
+\end{itemize}
+
+%=====================================================================
+\section{Les tests (\texttt{test\_numerical\_methods.py})}
+\begin{enumerate}[nosep]
+\item \textbf{Convergence vers Black-Scholes} : arbre à 2000 pas et EDP à $400\times400$, pour 3 classes d'actifs et call/put.
+\item \textbf{Benchmark de Hull} : put américain $S = K = 50$, $r = 10\%$, $\sigma = 40\%$, $T = 5$ mois, prix $\approx 4{,}28$.
+\item \textbf{Call américain sans dividende = call européen} (théorème de Merton : il n'est jamais optimal d'exercer tôt quand $b \ge r$).
+\item Américain $\ge$ européen et américain $\ge$ valeur intrinsèque.
+\item Greeks de l'arbre proches de ceux de Black-Scholes ; résultat identique en vectorisé et en scalaire ; $p \notin\, ]0,1[$ bien rejeté.
+\item \textbf{Monte Carlo} : le vrai prix tombe à moins de 4 SE de l'estimation, dans les 4 combinaisons de réduction de variance. La réduction de variance réduit bien l'erreur. Le résultat est reproductible avec une \texttt{seed}. Le forward simulé est sans biais.
+\item \textbf{EDP} : put américain EDP proche de l'arbre ; frontière d'exercice sous le strike et qui s'en approche à maturité.
+\item Intégration : une jambe put américaine vaut plus que l'européenne.
+\end{enumerate}
+
+%=====================================================================
+\section{Questions d'entretien couvertes par cette étape}
+\begin{itemize}[nosep]
+\item \emph{Pourquoi n'exerce-t-on jamais tôt un call américain sans dividende ?} Exercer rapporte $S-K$, alors que conserver l'option vaut au moins $S - Ke^{-rT} > S-K$. On gagne à garder le cash du strike, et on garde en plus l'optionalité.
+\item \emph{Et un put américain ?} Pour un put très in-the-money, toucher $K$ tout de suite et le placer au taux $r$ peut valoir plus que la valeur temps restante. La prime d'exercice anticipé augmente avec $r$.
+\item \emph{À quelle vitesse converge un Monte Carlo ?} En $1/\sqrt n$, quelle que soit la dimension. C'est sa force pour les produits multi-sous-jacents.
+\item \emph{Quelle méthode pour quel produit ?} Américaine mono-sous-jacent : arbre ou EDP. Path-dependent ou multi-sous-jacents : Monte Carlo. Calcul de risque rapide sur une grille : EDP.
+\item \emph{Qu'est-ce que la correction d'Itô ?} Le $-\sigma^2/2$ dans l'exposant, qui garantit $\mathbb{E}[S_T] = S_0e^{bT}$.
+\end{itemize}
+
+%=====================================================================
+\section{Prochaine étape (étape 3) : les exotiques}
+Les \textbf{barrières} (les 8 types, dont le \textbf{down-and-in put}) en formule fermée (Reiner-Rubinstein), validées par Monte Carlo grâce à \texttt{simulate\_paths}, avec la correction de Broadie-Glasserman pour le monitoring discret. On ajoutera aussi les \textbf{digitales}, les \textbf{asiatiques} (formule géométrique, Monte Carlo arithmétique avec l'asiatique géométrique comme control variate) et les \textbf{lookbacks}. Les tests incluront la in-out parity : knock-in + knock-out = vanille.
+
+\end{document}

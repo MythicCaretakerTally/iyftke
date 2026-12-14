@@ -1,0 +1,425 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[most]{tcolorbox}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+
+\definecolor{navy}{HTML}{1F3A5F}
+\definecolor{codebg}{HTML}{F6F8FA}
+\definecolor{kw}{HTML}{0B57A4}
+\definecolor{str}{HTML}{A31515}
+\definecolor{cmt}{HTML}{6A737D}
+\hypersetup{colorlinks=true,linkcolor=navy,urlcolor=navy}
+
+\lstset{
+  language=Python, basicstyle=\ttfamily\small, backgroundcolor=\color{codebg},
+  keywordstyle=\color{kw}\bfseries, stringstyle=\color{str}, commentstyle=\color{cmt}\itshape,
+  frame=single, rulecolor=\color{codebg}, framesep=4pt, xleftmargin=6pt, xrightmargin=6pt,
+  breaklines=true, columns=fullflexible, showstringspaces=false, upquote=true,
+  aboveskip=8pt, belowskip=8pt
+}
+\lstdefinestyle{shell}{language=bash, keywordstyle=\color{black}}
+
+\newtcolorbox{why}{colback=white,colframe=navy,boxrule=0.6pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
+  fonttitle=\bfseries\small,title=Pourquoi c'est fait comme ça}
+\newtcolorbox{retenir}{colback=navy!4,colframe=navy,boxrule=0.8pt,arc=2pt,left=6pt,right=6pt,top=4pt,bottom=4pt,
+  fonttitle=\bfseries\small,title=À retenir}
+
+\pagestyle{fancy}\fancyhf{}
+\lhead{\small Derivatives Pricer -- Étape 1}\rhead{\small \thepage}
+\renewcommand{\headrulewidth}{0.3pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{5pt}
+
+\renewcommand{\contentsname}{Sommaire}
+\begin{document}
+
+\begin{center}
+{\LARGE\bfseries\color{navy} Derivatives Pricer}\\[6pt]
+{\large Étape 1 -- Le moteur Black-Scholes généralisé et le strategy builder}\\[4pt]
+{\small Explication du code, bloc par bloc}
+\end{center}
+\vspace{4pt}
+\tableofcontents
+\newpage
+
+%=====================================================================
+\section{Vue d'ensemble}
+
+\subsection{Ce qui a été construit}
+\begin{itemize}[nosep]
+  \item Un \textbf{pricing engine} en Python (le package \texttt{pricer}) qui price les calls et les puts européens sur \textbf{equity, FX, commodities et futures} avec une seule formule.
+  \item Les \textbf{Greeks analytiques} (delta, gamma, vega, theta, rho, carry rho) et un solveur de \textbf{implied volatility}.
+  \item Un \textbf{strategy builder} : 14 stratégies prêtes à l'emploi (presets) et des legs modifiables à la main.
+  \item Une \textbf{app web interactive} (Streamlit) avec les graphes de P\&L et des Greeks.
+  \item \textbf{51 tests automatiques} qui prouvent que les prix sont justes, et une CI GitHub qui les relance à chaque push.
+\end{itemize}
+
+\subsection{L'architecture}
+\begin{lstlisting}[language={},style=shell]
+derivatives-pricer/
+  pricer/                    <- le moteur (aucune dependance a l'interface)
+    market.py                <- donnees de marche + classe d'actif -> cost of carry b
+    models/black_scholes.py  <- formules : prix, Greeks, implied vol
+    instruments.py           <- Leg = une position (call / put / sous-jacent)
+    strategies.py            <- Strategy = liste de legs + presets
+  app/streamlit_app.py       <- l'interface (elle ne fait qu'appeler le moteur)
+  tests/                     <- les tests pytest
+  pyproject.toml, requirements.txt, .github/workflows/tests.yml, README.md
+\end{lstlisting}
+
+\begin{why}
+On sépare le \textbf{moteur} (la finance) de l'\textbf{interface} (l'affichage), pour trois raisons :
+\begin{enumerate}[nosep]
+\item \textbf{Testabilité} : on peut tester les formules sans lancer de site web.
+\item \textbf{Réutilisabilité} : le même moteur pourra servir un notebook, une API ou une autre interface plus tard.
+\item \textbf{Lisibilité} : un recruteur qui ouvre le repo voit tout de suite où se trouve la finance.
+\end{enumerate}
+L'ordre des dépendances va toujours dans le même sens : \texttt{market} $\rightarrow$ \texttt{black\_scholes} $\rightarrow$ \texttt{instruments} $\rightarrow$ \texttt{strategies} $\rightarrow$ \texttt{app}. Aucun fichier n'importe un fichier situé « après » lui.
+\end{why}
+
+%=====================================================================
+\section{Installer, lancer et publier sur GitHub}
+
+\subsection{Dans PyCharm}
+\begin{enumerate}
+\item Dézippe le dossier \texttt{derivatives-pricer}, puis ouvre-le dans PyCharm avec \textit{File $\rightarrow$ Open}.
+\item Crée un environnement virtuel : \textit{Settings $\rightarrow$ Project $\rightarrow$ Python Interpreter $\rightarrow$ Add Interpreter $\rightarrow$ Virtualenv}. \\
+\emph{Pourquoi :} chaque projet a ainsi ses propres versions de librairies, ce qui évite les conflits entre projets.
+\item Dans le terminal de PyCharm (onglet \textit{Terminal}), lance :
+\begin{lstlisting}[style=shell]
+pip install -r requirements.txt
+pytest                               # doit afficher "51 passed"
+streamlit run app/streamlit_app.py   # ouvre l'app dans le navigateur
+\end{lstlisting}
+\end{enumerate}
+
+\subsection{Publier sur GitHub}
+\begin{enumerate}
+\item Sur github.com, crée un repo vide nommé \texttt{derivatives-pricer}, sans README (on en a déjà un).
+\item Remplace \texttt{YOUR NAME} dans \texttt{LICENSE}, et \texttt{YOUR\_GITHUB\_USERNAME} dans \texttt{README.md}.
+\item Dans le terminal :
+\begin{lstlisting}[style=shell]
+git init
+git add .
+git commit -m "Step 1: generalized BSM engine, Greeks, strategy builder, app"
+git branch -M main
+git remote add origin https://github.com/<ton-username>/derivatives-pricer.git
+git push -u origin main
+\end{lstlisting}
+\item Dans l'onglet \textit{Actions} du repo, les tests tournent automatiquement : la pastille verte « tests passing » apparaît dans le README.
+\end{enumerate}
+Le déploiement du site public (Streamlit Community Cloud, gratuit) se fera à l'étape 5, une fois l'outil plus complet. Il suffit de connecter le repo GitHub.
+
+%=====================================================================
+\section{Les fichiers de configuration}
+
+\textbf{\texttt{pyproject.toml}} -- la « carte d'identité » du package : son nom, sa version, ses dépendances (\texttt{numpy}, \texttt{scipy}) et ses dépendances optionnelles (\texttt{app} pour Streamlit/Plotly, \texttt{dev} pour pytest). \emph{Pourquoi :} c'est le standard Python moderne. Il permet \texttt{pip install -e .} et rend \texttt{import pricer} possible partout.
+
+\textbf{\texttt{requirements.txt}} -- la liste à plat de tout ce qu'il faut installer. \emph{Pourquoi :} c'est ce que lit Streamlit Cloud pour déployer l'app.
+
+\textbf{\texttt{.gitignore}} -- les fichiers à ne jamais envoyer sur GitHub : caches Python, environnement virtuel, réglages de PyCharm (\texttt{.idea/}) et le futur fichier de clés API (\texttt{secrets.toml}). \emph{Pourquoi :} garder le repo propre et ne jamais publier de clés secrètes.
+
+\textbf{\texttt{.github/workflows/tests.yml}} -- la \textbf{CI} (continuous integration). À chaque push, GitHub crée une machine Linux, installe le projet sous Python 3.10, 3.11 et 3.12, puis lance \texttt{pytest}. \emph{Pourquoi :} c'est la preuve publique que le code fonctionne, et un signal de sérieux pour un recruteur.
+
+%=====================================================================
+\section{\texttt{market.py} -- les données de marché}
+
+\subsection*{La finance d'abord : le cost of carry}
+L'idée centrale de tout le projet : les modèles de Merton (equity avec dividendes), de Garman-Kohlhagen (FX) et de Black-76 (futures) sont \textbf{la même formule}. Ils ne diffèrent que par un paramètre $b$, le \textbf{cost of carry}, c'est-à-dire le coût net de détention du sous-jacent jusqu'à maturité :
+\[
+F = S\,e^{bT} \qquad \text{(forward sous la mesure risque-neutre)}
+\]
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+Classe d'actif & $b$ & Intuition \\
+\midrule
+Equity & $r - q$ & on finance l'achat au taux $r$, mais on touche le dividende $q$ \\
+FX & $r_d - r_f$ & détenir la devise étrangère rapporte le taux étranger $r_f$ \\
+Commodity & $r + u - y$ & financement + stockage $u$ -- convenience yield $y$ \\
+Futures & $0$ & un future ne coûte rien à détenir (pas de cash décaissé) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{Bloc 1 -- \texttt{AssetClass}}
+\begin{lstlisting}
+class AssetClass(str, Enum):
+    EQUITY = "Equity"
+    FX = "FX"
+    COMMODITY = "Commodity"
+    FUTURES = "Futures / Forward (Black-76)"
+\end{lstlisting}
+Un \texttt{Enum} est une liste fermée de valeurs autorisées. \emph{Pourquoi :} écrire \texttt{AssetClass.FX} plutôt que la chaîne \texttt{"fx"} évite les fautes de frappe silencieuses (une chaîne mal écrite serait simplement fausse, alors qu'un \texttt{Enum} mal écrit fait planter le code tout de suite). Hériter de \texttt{str} permet aussi d'afficher directement le libellé dans l'app.
+
+\subsection*{Bloc 2 -- la dataclass \texttt{MarketData}}
+\begin{lstlisting}
+@dataclass(frozen=True)
+class MarketData:
+    spot: float
+    rate: float
+    vol: float
+    asset_class: AssetClass = AssetClass.EQUITY
+    dividend_yield: float = 0.0     # equity only
+    foreign_rate: float = 0.0       # FX only
+    storage_cost: float = 0.0       # commodity only
+    convenience_yield: float = 0.0  # commodity only
+\end{lstlisting}
+Une \texttt{dataclass} est une classe qui sert surtout à stocker des données : Python génère tout seul le constructeur. \texttt{frozen=True} rend l'objet \textbf{immuable}. \emph{Pourquoi :} un snapshot de marché ne doit pas pouvoir être modifié par erreur pendant un calcul. Pour un choc, on crée une copie (bloc 5).
+
+\subsection*{Bloc 3 -- validation}
+\texttt{\_\_post\_init\_\_} s'exécute juste après la création de l'objet et refuse un spot ou une vol $\le 0$. \emph{Pourquoi :} $\ln(S/K)$ et $\sigma\sqrt T$ au dénominateur n'ont pas de sens pour ces valeurs. Mieux vaut une erreur claire immédiate qu'un \texttt{NaN} silencieux trois fonctions plus loin.
+
+\subsection*{Bloc 4 -- \texttt{carry} et \texttt{carry\_moves\_with\_rate}}
+\begin{lstlisting}
+@property
+def carry(self) -> float:
+    if self.asset_class is AssetClass.EQUITY:
+        return self.rate - self.dividend_yield
+    ...
+    return 0.0  # futures / forwards
+\end{lstlisting}
+\texttt{@property} permet d'écrire \texttt{market.carry} comme si c'était un attribut, alors que la valeur est calculée à chaque appel. \emph{Pourquoi :} $b$ dépend toujours des autres champs, il n'est jamais stocké en double et ne peut donc pas devenir incohérent.
+
+\texttt{carry\_moves\_with\_rate} indique si $b$ contient $r$ ($\partial b / \partial r = 1$ pour equity, FX et commodity, $0$ pour les futures). On en a besoin pour le \textbf{rho} (section suivante).
+
+\subsection*{Bloc 5 -- copies choquées}
+\texttt{with\_spot}, \texttt{with\_vol} et \texttt{with\_rate} renvoient une copie avec un seul champ modifié (\texttt{dataclasses.replace}). C'est l'outil de base des scénarios et des stress tests à venir.
+
+%=====================================================================
+\section{\texttt{black\_scholes.py} -- le cœur du pricing}
+
+\subsection*{La formule (generalized Black-Scholes-Merton)}
+\[
+d_1 = \frac{\ln(S/K) + \left(b + \tfrac{\sigma^2}{2}\right)T}{\sigma\sqrt{T}}, \qquad d_2 = d_1 - \sigma\sqrt{T}
+\]
+\[
+C = S e^{(b-r)T} N(d_1) - K e^{-rT} N(d_2), \qquad P = K e^{-rT} N(-d_2) - S e^{(b-r)T} N(-d_1)
+\]
+\textbf{Lecture :} $S e^{(b-r)T} = F e^{-rT}$ est le forward actualisé. Le call vaut donc $e^{-rT}\left[F N(d_1) - K N(d_2)\right]$, c'est-à-dire l'espérance actualisée du payoff sous la mesure risque-neutre. $N(d_2)$ est la probabilité risque-neutre de finir in-the-money.
+
+\subsection*{Bloc 1 -- utilitaires}
+\begin{lstlisting}
+def _to_output(x):
+    return float(x) if np.ndim(x) == 0 else x
+
+def intrinsic_value(spot, strike, option_type):
+    s = np.asarray(spot, dtype=float)
+    out = np.maximum(s - strike, 0.0) if option_type == "call" \
+          else np.maximum(strike - s, 0.0)
+    return _to_output(out)
+\end{lstlisting}
+\texttt{np.asarray} transforme l'entrée en tableau numpy, qu'on ait passé un nombre ou une liste de spots. \emph{Pourquoi :} on parle de \textbf{vectorisation}. Une seule fonction price 1 option ou 800 points de graphe d'un coup, sans boucle \texttt{for} (beaucoup plus rapide). \texttt{\_to\_output} renvoie ensuite un simple \texttt{float} si on avait passé un nombre, pour garder un affichage propre.
+
+\subsection*{Bloc 2 -- $d_1$, $d_2$}
+Traduction directe des formules. La fonction est isolée parce que le prix \emph{et} les Greeks en ont besoin : on évite ainsi de dupliquer la formule (une duplication est une source de bugs).
+
+\subsection*{Bloc 3 -- le prix}
+\begin{lstlisting}
+if maturity <= 0:
+    return intrinsic_value(s, strike, option_type)
+d1, d2 = _d1_d2(s, strike, maturity, carry, vol)
+df_r = np.exp(-rate * maturity)              # e^{-rT}
+df_b = np.exp((carry - rate) * maturity)     # e^{(b-r)T}
+if option_type == "call":
+    price = s * df_b * norm.cdf(d1) - strike * df_r * norm.cdf(d2)
+else:
+    price = strike * df_r * norm.cdf(-d2) - s * df_b * norm.cdf(-d1)
+\end{lstlisting}
+\begin{enumerate}[nosep]
+\item \textbf{Cas $T \le 0$ d'abord} : à maturité, l'option vaut son payoff, et $\sigma\sqrt{T}=0$ ferait une division par zéro. Ce cas sert au graphe « à l'échéance » et aux calendar spreads (une jambe expirée et l'autre encore vivante).
+\item \texttt{norm.cdf} est la fonction de répartition $N(\cdot)$ de la loi normale (\texttt{scipy.stats}).
+\item On nomme les facteurs (\texttt{df\_r}, \texttt{df\_b}) pour que le code se lise comme la formule.
+\end{enumerate}
+
+\subsection*{Bloc 4 -- les Greeks analytiques}
+Les formules codées (avec $n(\cdot)$ la densité de la loi normale) :
+\begin{align*}
+\Delta_C &= e^{(b-r)T}N(d_1), \qquad \Delta_P = e^{(b-r)T}\left(N(d_1)-1\right)\\
+\Gamma &= \frac{e^{(b-r)T}\,n(d_1)}{S\sigma\sqrt T}, \qquad \mathcal{V} = S e^{(b-r)T} n(d_1)\sqrt{T} \quad\text{(identiques call et put)}\\
+\Theta_C &= -\frac{S e^{(b-r)T} n(d_1)\sigma}{2\sqrt T} - (b-r)S e^{(b-r)T}N(d_1) - rKe^{-rT}N(d_2)\\
+\Theta_P &= -\frac{S e^{(b-r)T} n(d_1)\sigma}{2\sqrt T} + (b-r)S e^{(b-r)T}N(-d_1) + rKe^{-rT}N(-d_2)\\
+\frac{\partial V}{\partial b}\Big|_C &= T S e^{(b-r)T}N(d_1), \qquad \frac{\partial V}{\partial b}\Big|_P = -T S e^{(b-r)T}N(-d_1)
+\end{align*}
+
+\textbf{Pourquoi gamma et vega sont identiques pour le call et le put :} par la parité call-put, $C - P = Se^{(b-r)T} - Ke^{-rT}$ est \emph{linéaire} en $S$ et ne dépend pas de $\sigma$. En dérivant deux fois en $S$, ou une fois en $\sigma$, la différence s'annule.
+
+\textbf{Le theta :} c'est $\partial V/\partial t = -\partial V/\partial T$ (le temps qui passe réduit la maturité restante). Le premier terme, commun au call et au put, est la perte de valeur temps liée à la convexité. C'est la contrepartie du gamma, d'où l'adage « long gamma = short theta ».
+
+\textbf{Le rho et la chain rule :} $r$ apparaît à deux endroits, dans l'actualisation $e^{-rT}$ et, pour equity, FX et commodity, dans $b$. Donc
+\[
+\rho = \underbrace{\frac{\partial V}{\partial r}\Big|_b}_{=\,-T\cdot V} + \frac{\partial V}{\partial b}\cdot\frac{\partial b}{\partial r}
+\]
+\begin{lstlisting}
+rho = -maturity * price + (carry_rho if carry_moves_with_rate else 0.0)
+\end{lstlisting}
+Vérification pour un call equity : $-TC + TSe^{(b-r)T}N(d_1) = TKe^{-rT}N(d_2)$, la formule du manuel. Pour une option sur future, $\rho = -T\cdot V < 0$ : une hausse des taux ne fait qu'augmenter l'actualisation d'une prime qu'on ne recevra qu'à maturité. C'est une question d'entretien classique.
+
+\textbf{Le carry rho} $\partial V/\partial b$ : en FX, $-\partial V/\partial b$ donne la sensibilité au taux \emph{étranger}. En equity, il donne la sensibilité au dividende (au signe près).
+
+\subsection*{\texttt{to\_market\_units} -- les conventions de desk}
+Le moteur renvoie les dérivées « mathématiques ». Un desk cote : la vega \textbf{par point de vol} ($/100$), le theta \textbf{par jour} ($/365$), le rho \textbf{par 1\,\%} de taux ($/100$). \emph{Pourquoi séparer les deux :} les tests comparent des dérivées pures, et l'affichage utilise les unités du métier. Si on mélangeait les deux, on aurait des facteurs 100 qui traînent partout.
+
+\subsection*{Bloc 5 -- implied volatility}
+\begin{lstlisting}
+if not lo_bound < target_price < hi_bound:
+    raise ValueError(...)
+def objective(vol):
+    return gbsm_price(..., vol, ...) - target_price
+return brentq(objective, lower, upper, xtol=1e-10)
+\end{lstlisting}
+\begin{enumerate}[nosep]
+\item \textbf{Bornes de non-arbitrage d'abord.} Un call vaut au moins $\max(Se^{(b-r)T}-Ke^{-rT},0)$ et au plus $Se^{(b-r)T}$. Un prix hors de ces bornes n'a pas de vol implicite : on renvoie une erreur explicite plutôt que de laisser le solveur échouer.
+\item \textbf{Pourquoi une solution unique :} le prix est strictement croissant en $\sigma$ (vega $>0$). L'équation $\text{BS}(\sigma) = \text{prix}$ a donc au plus une racine.
+\item \textbf{Pourquoi Brent plutôt que Newton :} Newton-Raphson (qui utilise la vega) est plus rapide, mais il peut diverger pour les options très OTM, où la vega est quasi nulle. Brent encadre la racine dans $[10^{-6}, 5]$ et converge toujours. Pour un outil, la robustesse prime.
+\end{enumerate}
+
+\subsection*{Bloc 6 -- wrappers}
+\texttt{price\_option(market, strike, maturity, type)} déballe un \texttt{MarketData} et appelle la formule. \emph{Pourquoi :} le reste du code manipule des objets de marché plutôt que 7 arguments positionnels (avec 7 arguments, on finit toujours par en inverser deux).
+
+%=====================================================================
+\section{\texttt{instruments.py} -- le Leg}
+
+\subsection*{Blocs 1--2 -- \texttt{LegType} et \texttt{Leg}}
+\begin{lstlisting}
+@dataclass(frozen=True)
+class Leg:
+    leg_type: LegType
+    quantity: float = 1.0          # signed: +long / -short
+    strike: float | None = None
+    maturity: float | None = None
+    vol: float | None = None       # optional override of the market vol
+\end{lstlisting}
+Une jambe est une position : un call, un put ou le sous-jacent, avec une \textbf{quantité signée} ($+1$ long, $-2$ short deux fois). \emph{Pourquoi signer la quantité :} un short est mathématiquement $-1\times$ le long. Pas besoin d'un champ « buy/sell » ni de \texttt{if} partout. Le champ \texttt{vol} optionnel prépare l'étape 5 : avec un smile, chaque strike aura sa propre vol.
+
+\subsection*{Blocs 3--5 -- \texttt{value}, \texttt{greeks}, \texttt{payoff}}
+\begin{lstlisting}
+def value(self, market, spot=None, elapsed=0.0):
+    if not self.is_option:
+        return self.quantity * np.asarray(s, dtype=float)
+    unit = price_option(market, self.strike,
+                        self.remaining_maturity(elapsed), ...)
+    return self.quantity * np.asarray(unit)
+\end{lstlisting}
+\begin{itemize}[nosep]
+\item \texttt{elapsed} est l'horizon (en années) auquel on se place. La jambe est repricée sur sa maturité \textbf{restante} $\max(T-\text{elapsed}, 0)$. C'est ce qui permet de tracer le P\&L « dans 90 jours », pas seulement à l'échéance.
+\item Le sous-jacent vaut $S$, avec un delta de 1 et tous les autres Greeks nuls (approximation : on ignore le carry du sous-jacent lui-même).
+\item La quantité est appliquée \emph{dans} le leg, pour que la stratégie n'ait plus qu'à faire des sommes.
+\end{itemize}
+
+%=====================================================================
+\section{\texttt{strategies.py} -- stratégies et presets}
+
+\begin{retenir}
+\textbf{Le pricing est linéaire.} Prix et Greeks d'une stratégie = somme pondérée de ceux de ses jambes. Une seule classe \texttt{Strategy} couvre donc toutes les stratégies vanilles, sans aucune formule spécifique. (Cette linéarité ne vaut plus pour certains risques non linéaires comme le XVA, mais elle vaut pour le prix et les Greeks d'un portefeuille d'options.)
+\end{retenir}
+
+\subsection*{Blocs 1--2 -- \texttt{price} et \texttt{greeks}}
+\begin{lstlisting}
+def price(self, market):
+    return float(sum(np.asarray(leg.value(market)) for leg in self.legs))
+\end{lstlisting}
+Prix $>0$ : \textbf{débit} (on paie la prime). Prix $<0$ : \textbf{crédit} (on encaisse, comme pour un short straddle ou un iron condor).
+
+\subsection*{Bloc 3 -- \texttt{value\_at} et \texttt{pnl\_at}}
+\texttt{first\_expiry} est la maturité la plus courte parmi les options. C'est l'horizon naturel du graphe de payoff. \texttt{value\_at(market, spots, elapsed)} somme la valeur des jambes à cet horizon : les jambes expirées valent leur payoff, les jambes encore vivantes sont repricées en Black-Scholes. \emph{Pourquoi c'est important :} pour un \textbf{calendar spread} (short call 6 mois, long call 1 an), le « payoff à l'échéance » n'existe pas au sens strict. À 6 mois, le call long a encore 6 mois de valeur temps. Cette fonction unique gère tous les cas. Le P\&L vaut \texttt{value\_at} $-$ prix payé aujourd'hui (le coût de financement de la prime est ignoré).
+
+\subsection*{Bloc 4 -- breakevens}
+On calcule le P\&L sur une grille de spots et on cherche les \textbf{changements de signe} entre deux points consécutifs. On interpole ensuite linéairement :
+\[
+S^* = S_i + \frac{\text{PnL}_i}{\text{PnL}_i - \text{PnL}_{i+1}}(S_{i+1}-S_i)
+\]
+Pour un straddle, on retrouve $K \pm \text{prime}$ (c'est vérifié dans les tests).
+
+\subsection*{Bloc 5 -- la bibliothèque de presets}
+Chaque preset est une fonction de même signature \texttt{(spot, maturity, width)}, avec des strikes à $S(1\pm w)$. \emph{Pourquoi la même signature :} l'app peut appeler n'importe lequel via le dictionnaire \texttt{PRESETS} sans connaître les détails. Pour ajouter une stratégie, il suffit d'écrire une fonction et une ligne dans le dictionnaire.
+
+\begin{center}\small
+\begin{tabular}{lll}
+\toprule
+Stratégie & Jambes & Vue \\
+\midrule
+Straddle & $+C(K)+P(K)$ & long vol, mouvement fort \\
+Strangle & $+P(K_1)+C(K_2)$ & idem, moins cher \\
+Bull call spread & $+C(K_1)-C(K_2)$ & haussier modéré \\
+Butterfly & $+C(K_1)-2C(K_2)+C(K_3)$ & pin sur $K_2$, short vol \\
+Iron condor (short) & $+P_1-P_2-C_3+C_4$ & range, short vol \\
+Risk reversal & $+C(K_2)-P(K_1)$ & haussier, \emph{prix = skew} \\
+Collar & $+S+P(K_1)-C(K_2)$ & protection financée \\
+Calendar & $-C(K,T)+C(K,2T)$ & theta $+$, vega $+$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Remarque :} avec une vol unique, le risk reversal n'exprime pas le \textbf{skew}, alors que c'est justement la grandeur qu'il cote sur un desk. C'est la limite principale de l'étape 1, levée à l'étape 5 (smile).
+
+%=====================================================================
+\section{\texttt{streamlit\_app.py} -- l'interface}
+
+Streamlit transforme un script Python en page web. À chaque interaction (un champ modifié, un slider déplacé), il \textbf{ré-exécute tout le script} de haut en bas. C'est simple à raisonner : la page est une fonction de ses inputs.
+
+\textbf{Bloc 0 -- import du moteur.} \texttt{sys.path.insert(0, ...)} ajoute la racine du repo au chemin de recherche de Python, pour que \texttt{import pricer} fonctionne quand on lance \texttt{streamlit run app/...}, y compris sur Streamlit Cloud.
+
+\textbf{Bloc 1 -- \texttt{market\_inputs}.} La sidebar affiche des champs qui \emph{changent selon la classe d'actif} : $q$ pour l'equity, $r_f$ pour le FX, $u$ et $y$ pour les commodities. Les pourcentages saisis sont divisés par 100, car le moteur travaille en décimales. Le cost of carry $b$ est affiché sous les champs, pour garder l'intuition en vue.
+
+\textbf{Bloc 2 -- \texttt{strategy\_inputs}.} On choisit un preset, qui pré-remplit un \textbf{tableau éditable} (\texttt{st.data\_editor}) : on peut modifier un strike, inverser un sens ou ajouter une jambe. Chaque ligne est reconvertie en \texttt{Leg}. Une ligne invalide est ignorée avec un avertissement, pour que l'app ne plante pas. La clé (\texttt{key=...}) du tableau inclut les paramètres du preset, pour qu'il se réinitialise proprement quand on change de stratégie.
+
+\textbf{Bloc 3 -- \texttt{show\_metrics}.} La prime nette (avec la mention débit/crédit) et les 5 Greeks principaux, en unités de desk.
+
+\textbf{Bloc 4 -- \texttt{payoff\_chart}.} Trois courbes de P\&L : à la première échéance (trait plein), à un horizon intermédiaire choisi au slider (tirets) et aujourd'hui (pointillés). On y voit comment la courbe « aujourd'hui », lissée par la valeur temps, converge vers le payoff anguleux à l'échéance. Les breakevens et le spot sont tracés en lignes verticales.
+
+\textbf{Bloc 5 -- \texttt{greeks\_chart}.} Le Greek choisi en fonction du spot, à trois dates. C'est la meilleure illustration pédagogique du projet : le gamma et le theta se \textbf{concentrent autour du strike} quand l'échéance approche (le gamma d'une option ATM explose en $1/\sqrt{T}$).
+
+\textbf{Bloc 6 -- \texttt{legs\_table}.} Le détail jambe par jambe, avec une ligne \textbf{TOTAL} qui montre visuellement la linéarité.
+
+\textbf{Bloc 7 -- \texttt{main}.} L'assemblage de la page : sidebar, builder, métriques, puis 4 onglets.
+
+%=====================================================================
+\section{Les tests -- pourquoi on peut avoir confiance}
+
+\textbf{\texttt{test\_black\_scholes.py}}
+\begin{enumerate}[nosep]
+\item \textbf{Valeurs de référence publiées} (Hull ; Haug) pour \emph{chaque} classe d'actif : equity sans et avec dividende, Black-76, Garman-Kohlhagen. Notre moteur les reproduit à $10^{-4}$ près.
+\item \textbf{Carry par classe d'actif} : vérifie le mapping de \texttt{market.py}.
+\item \textbf{Parité call-put} pour plusieurs $b$ : $C-P = Se^{(b-r)T} - Ke^{-rT}$. C'est une identité \emph{model-free} : si elle échoue, il y a forcément un bug.
+\item \textbf{Greeks analytiques vs différences finies} (bump and reprice) : par exemple $\Delta \approx \frac{V(S+h)-V(S-h)}{2h}$. Chaque formule de Greek est ainsi vérifiée indépendamment, y compris le rho avec et sans le terme de chain rule.
+\item \textbf{Implied vol round-trip} : prix $\rightarrow$ vol implicite $\rightarrow$ on doit retrouver la vol de départ, de 5\,\% à 150\,\%. On vérifie aussi qu'un prix d'arbitrage est bien rejeté.
+\item \textbf{Cas limites} : option expirée = intrinsèque, vectorisation sur un tableau de spots.
+\end{enumerate}
+
+\textbf{\texttt{test\_strategies.py}}
+\begin{enumerate}[nosep]
+\item \textbf{Linéarité} : straddle = call + put, et short = $-$long sur le prix et les Greeks.
+\item \textbf{Non-arbitrage} : le payoff d'un butterfly est $\ge 0$, donc son prix doit être $>0$. La perte max d'un iron condor vaut exactement l'aile moins le crédit encaissé. Call $-$ put de même strike = forward synthétique (gamma nul, delta $=e^{(b-r)T}$).
+\item \textbf{Breakevens} du straddle $= K \pm$ prime.
+\item \textbf{Calendar} : à la première échéance, il ne reste que la valeur du call long.
+\item \textbf{Tous les presets} pricent, et \textbf{toutes les classes d'actifs} fonctionnent.
+\end{enumerate}
+
+\begin{retenir}
+\textbf{Phrase d'entretien :} « J'ai validé mon pricer de trois façons : en reproduisant des valeurs publiées, en vérifiant des identités model-free comme la parité call-put, et en comparant chaque Greek analytique à un bump-and-reprice. »
+\end{retenir}
+
+%=====================================================================
+\section{Questions d'entretien couvertes par cette étape}
+\begin{itemize}[nosep]
+\item \emph{Pourquoi le gamma d'un call est-il égal à celui d'un put ?} Par la parité, la différence est linéaire en $S$.
+\item \emph{Le delta d'un call ATM vaut-il exactement 0,5 ?} Non : pour $K=S$, $d_1 = (b+\sigma^2/2)\sqrt T/\sigma > 0$ dès que $b \ge 0$, donc $N(d_1) > 0{,}5$. Le facteur $e^{(b-r)T}$ (soit $e^{-qT}$ en equity) le réduit un peu, mais on reste en général au-dessus de 0,5 (0,55 dans l'app avec les valeurs par défaut).
+\item \emph{Le rho d'une option sur future est-il positif ?} Non, il vaut $-T\cdot V$.
+\item \emph{Quelle est la différence entre Black-Scholes, Garman-Kohlhagen et Black-76 ?} Seul le cost of carry change.
+\item \emph{Que gagne-t-on à shorter un straddle ?} Du theta, contre du gamma et de la vega négatifs : on vend la vol réalisée, et on gagne si elle est inférieure à la vol implicite.
+\end{itemize}
+
+%=====================================================================
+\section{Prochaine étape (étape 2)}
+Les \textbf{méthodes numériques} : arbre binomial CRR (pour les options \textbf{américaines}, avec exercice anticipé), \textbf{Monte Carlo} (avec intervalle de confiance) et \textbf{différences finies} (Crank-Nicolson). L'app affichera des graphes de convergence vers Black-Scholes. Ces trois méthodes sont la base indispensable de l'étape 3 (exotiques et down-and-in put).
+
+\end{document}
